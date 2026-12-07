@@ -197,6 +197,7 @@ async function syncLevel() {
     const from = S.lastLevel; S.lastLevel = st.display; save();
     await playTransform(from, st.display);
     renderHome();
+    if (startEl) renderStart(false);
   }
 }
 
@@ -273,6 +274,7 @@ function renderHome() {
         ${statsHTML(t)}
       </div>
       <div class="footer">
+        <button id="opening">⚡ Abertura</button>
         <button id="snd">Som: ${S.sound ? 'ligado' : 'desligado'}</button>
         <button id="exp">Exportar backup</button>
         <label>Importar backup<input type="file" id="imp" accept="application/json,.json" hidden></label>
@@ -287,6 +289,7 @@ function renderHome() {
   $('#nextM').onclick = () => { viewMonth = dt(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1); sfx.tick(); renderHome(); };
   app.querySelectorAll('.day[data-k]').forEach(d => d.onclick = () => openDaySheet(d.dataset.k));
   $('#snd').onclick = () => { S.sound = !S.sound; save(); renderHome(); };
+  $('#opening').onclick = () => openStart(true);
   $('#exp').onclick = exportBackup;
   $('#imp').onchange = importBackup;
 
@@ -412,6 +415,7 @@ function openIntro(w, resume) {
         <div class="kicker">${resume ? 'De volta ao' : 'Hoje é dia de'}</div>
         <h1 class="hl">Treino ${w}</h1>
         <div class="meta">${W.items.length} exercícios · ficha de ${W.day.toLowerCase()}</div>
+        ${resume ? '' : `<div class="chips">${['A', 'B', 'C'].map(x => `<button data-w="${x}" class="${x === w ? 'sel' : ''}" style="--k:${WORKOUTS[x].color}">${x}</button>`).join('')}</div>`}
         <div class="quote">“${q}”</div>
         ${resume ? '' : `<div class="warm"><b>Aquecimento:</b> ${WARMUP}</div>`}
         <button class="btn-go" id="go">${resume ? 'Continuar ⚡' : 'Bora ⚡'}</button>
@@ -419,6 +423,7 @@ function openIntro(w, resume) {
     </div>`);
   fx.appendChild(scr);
   scr.querySelector('#x').onclick = () => { scr.remove(); renderHome(); };
+  scr.querySelectorAll('.chips [data-w]').forEach(b => b.onclick = () => { sfx.tick(); scr.remove(); openIntro(b.dataset.w, false); });
   scr.querySelector('#go').onclick = async () => {
     const cd = el('<div class="countdown"></div>'); scr.appendChild(cd);
     for (const n of (resume ? ['VAI!'] : ['3', '2', '1', 'VAI!'])) {
@@ -542,7 +547,7 @@ async function finishWorkout(prev) {
   viewMonth = (() => { const t = parse(ip.date); return dt(t.getFullYear(), t.getMonth(), 1); })();
   popKey = ip.date;
 
-  scr.querySelector('#home').onclick = () => { scr.remove(); renderHome(); syncLevel(); };
+  scr.querySelector('#home').onclick = () => { scr.remove(); openStart(true); syncLevel(); };
   // Mudou de status? Transformação logo depois da comemoração.
   if (st.display !== before) {
     await sleep(1900);
@@ -553,19 +558,97 @@ async function finishWorkout(prev) {
 }
 
 /* =========================================================
+   TELA DE ABERTURA — POWER UP!
+   ========================================================= */
+let startEl = null;
+const SPARKS_SVG = `<svg class="st-sparks" viewBox="82.3333 120 287 405"><path d="M346 120 Q346.5 129 352.6 130 Q347 131 346 140 Q345 131 339.4 130 Q345 129 346 120Z" fill="#C5FFD9"/><path d="M366 143 Q366.5 147 369.3 148 Q367 149 366 153 Q365 149 362.7 148 Q365 147 366 143Z" fill="#C5FFD9"/><path d="M87 412 Q87.5 418 91.62 419 Q88 420 87 426 Q86 420 82.38 419 Q86 418 87 412Z" fill="#C5FFD9"/><path d="M199 513 Q199.5 518 202.96 519 Q200 520 199 525 Q198 520 195.04 519 Q198 518 199 513Z" fill="#C5FFD9"/><path d="M321 193 Q321.5 195 322.98 196 Q322 197 321 199 Q320 197 319.02 196 Q320 195 321 193Z" fill="#C5FFD9"/></svg>`;
+const BTN_SVG = `<svg class="tint" viewBox="24 708 345 79" preserveAspectRatio="none"><defs><linearGradient id="stbtn" x1="0" y1="0" x2="1" y2=".2"><stop stop-color="#8EFCB3"/><stop offset=".66" stop-color="#69EDA1"/><stop offset="1" stop-color="#4CD595"/></linearGradient></defs><path d="M37 712H356Q369 712 369 725V774L359 787H37Q24 787 24 774V725Q24 712 37 712Z" fill="#1B6646"/><path d="M37 708H356Q369 708 369 721V770L359 783H37Q24 783 24 770V721Q24 708 37 708Z" fill="url(#stbtn)"/><path d="M37 708.7H355Q364 708.7 367 715" fill="none" stroke="#C1FFCF" stroke-width=".9"/></svg>`;
+
+function shortHint(st) {
+  const need = GOAL - st.c, pl = need === 1 ? '' : 's', nxt = Math.min(st.prev + 1, 2);
+  if (st.state === 'done') return st.display > st.prev ? `Semana batida! Agora você é <b>${LEVELS[st.display].name.toUpperCase()}.</b>` : 'Semana batida! <b>FORTE</b> mantido.';
+  if (st.state === 'failing') return need <= st.leftAll ? `Faltam ${need} para sair do <b>GORDO.</b> Bora!` : 'Semana perdida. <b>Segunda</b> tem revanche.';
+  return nxt > st.prev ? `Faltam ${need} treino${pl} para virar <b>${LEVELS[nxt].name.toUpperCase()}.</b>` : `Faltam ${need} treino${pl} para manter o <b>FORTE.</b>`;
+}
+
+function renderStart(anim = true) {
+  const t = today(), tk = key(t), st = computeStatus(t);
+  const lv = S.lastLevel ?? st.display, L = LEVELS[lv];
+  const ip = S.inProgress && S.inProgress.date === tk ? S.inProgress : null;
+  const sw = ip ? ip.w : suggestWorkout();
+  let mode, t1, t2, letter;
+  if (ip) { mode = 'resume'; letter = ip.w; t1 = 'Continuar treino'; t2 = `Exercício ${ip.idx + 1} de ${WORKOUTS[ip.w].items.length}`; }
+  else if (st.trainedToday) { mode = 'done'; letter = '✓'; t1 = 'Treino feito hoje'; t2 = 'Ver meu mês'; }
+  else { mode = 'start'; letter = sw; t1 = 'Iniciar treino'; t2 = `Treino ${sw} · ${WORKOUTS[sw].items.length} exercícios`; }
+
+  if (!startEl) { startEl = document.createElement('div'); fx.appendChild(startEl); }
+  startEl.className = `start st-${lv}${anim ? ' anim' : ''}`;
+  startEl.innerHTML = `
+    <div class="st-bg"><img class="tint" src="img/start/academia.jpg" alt=""><img class="sombra" src="img/start/03-sombra-do-cenario.svg" alt=""></div>
+    <div class="st-art">
+      <img class="st-rastros tint" src="img/start/04-rastros-de-energia.svg" alt="">
+      <img class="st-power tint" src="img/start/05-titulo-power.svg" alt="POWER">
+      <img class="st-up tint" src="img/start/06-titulo-up.svg" alt="UP">
+      <img class="st-bolt tint" src="img/start/07-exclamacao-raio.svg" alt="!">
+      <div class="st-lema">${L.lema}</div>
+      <div class="st-hero"><img src="${L.hero}" alt=""></div>
+      <div class="tint" style="position:absolute;inset:0">${SPARKS_SVG}</div>
+    </div>
+    ${anim ? '<div class="st-flash"></div>' : ''}
+    <button class="st-month" id="stMonth"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg>Meu mês</button>
+    <div class="st-panel">
+      <svg class="st-sep tint" viewBox="24 572 347 5" preserveAspectRatio="none"><path d="M24 576 H371" fill="none" stroke="#355448" stroke-width=".8"/><path d="M24 576 H63 L67 573 H79" fill="none" stroke="#76ECA7" stroke-width="1.6"/></svg>
+      <div class="st-row1">
+        <div class="st-ava"><img src="${L.img}" alt=""></div>
+        <div><div class="st-label">SEU STATUS</div><div class="st-value">${L.name}</div></div>
+        <div class="st-prog">${Array.from({ length: GOAL }, (_, i) => `<i class="${i < st.c ? 'on' : ''}" style="--i:${i}"></i>`).join('')}</div>
+        <div class="st-count">${st.c}/${GOAL}</div>
+      </div>
+      <div class="st-msg">${shortHint(st)}</div>
+      <button class="st-btn" id="stGo">${BTN_SVG}
+        <span class="face"><span class="L">${letter}</span><span class="div"></span>
+          <span><div class="t1">${t1}</div><div class="t2">${t2}</div></span>
+          <svg class="arr" viewBox="319.67 735.67 27.67 18.67"><path d="M321 745H346 M338 737L346 745 338 753" fill="none" stroke="currentColor" style="color:var(--ink)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </button>
+    </div>`;
+
+  startEl.querySelector('#stGo').onclick = () => {
+    if (mode === 'done') return leaveStart();
+    sfx.go(); openIntro(sw, mode === 'resume');
+  };
+  startEl.querySelector('#stMonth').onclick = () => { sfx.tick(); leaveStart(); };
+  // deslizar para cima → vai para o mês
+  let y0 = null;
+  startEl.ontouchstart = e => { y0 = e.touches[0].clientY; };
+  startEl.ontouchend = e => { if (y0 !== null && y0 - e.changedTouches[0].clientY > 70) leaveStart(); y0 = null; };
+}
+function openStart(anim = true) { renderHome(); renderStart(anim); window.scrollTo(0, 0); }
+function leaveStart() {
+  if (!startEl) return;
+  const el = startEl; startEl = null;
+  sfx.whoosh(); renderHome();
+  el.classList.remove('anim'); el.classList.add('leaving');
+  setTimeout(() => el.remove(), 520);
+}
+const workoutOpen = () => !!fx.querySelector('.screen');
+
+/* =========================================================
    INÍCIO
    ========================================================= */
 function boot() {
   if (!S.startDate) S.startDate = key(today());
+  if (S.inProgress && S.inProgress.date !== key(today())) S.inProgress = null;
   save();
-  renderHome();
-  if (S.inProgress && S.inProgress.date !== key(today())) { S.inProgress = null; save(); }
-  setTimeout(syncLevel, 700);
+  openStart(true);
+  setTimeout(syncLevel, 2700);       // a transformação (se houver) vem depois da abertura
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 // Ao voltar para o app (ex.: abriu na quinta), reavalia o status.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && !fx.querySelector('.screen')) { renderHome(); setTimeout(syncLevel, 400); }
+  if (document.visibilityState !== 'visible' || workoutOpen()) return;
+  renderHome(); if (startEl) renderStart(false);
+  setTimeout(syncLevel, 400);
 });
 boot();

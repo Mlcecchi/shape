@@ -106,10 +106,11 @@ const WORKOUTS = {
 const WARMUP = '5 min de esteira ou elíptico leve e uma série leve do primeiro exercício.';
 const COOLDOWN = '8–10 min de cardio em ritmo de conversa.';
 
+// hero = pose de salto da tela de abertura, uma por status
 const LEVELS = [
-  { id: 'gordo',  name: 'Gordo',  img: 'img/status-gordo.jpg',  color: '#ff7a2f', tag: 'Modo coxinha de frango' },
-  { id: 'normal', name: 'Normal', img: 'img/status-normal.jpg', color: '#5ee6a0', tag: 'No ritmo, sem drama' },
-  { id: 'forte',  name: 'Forte',  img: 'img/status-forte.jpg',  color: '#ffd23f', tag: 'Modo fera ativado' }
+  { id: 'gordo',  name: 'Gordo',  img: 'img/status-gordo.jpg',  color: '#ff7a2f', tag: 'Modo coxinha de frango', lema: 'Modo coxinha<br>de frango.', hero: 'img/start/hero-gordo.png' },
+  { id: 'normal', name: 'Normal', img: 'img/status-normal.jpg', color: '#5ee6a0', tag: 'No ritmo, sem drama',    lema: 'No ritmo,<br>sem drama.',     hero: 'img/start/hero-normal.png' },
+  { id: 'forte',  name: 'Forte',  img: 'img/status-forte.jpg',  color: '#ffd23f', tag: 'Modo fera ativado',      lema: 'Modo fera<br>ativado.',       hero: 'img/start/hero-forte.png' }
 ];
 
 const QUOTES = [
